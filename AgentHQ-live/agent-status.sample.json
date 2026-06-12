@@ -1,0 +1,19 @@
+{
+  "agents": {
+    "ceo":               { "status": "working", "task": "Reviewing this week's content pipeline" },
+    "biz-dev":           { "status": "idle" },
+    "translator":        { "status": "working", "task": "Translating carousel to Telugu" },
+    "carousel-designer": { "status": "waiting", "task": "Waiting for brand color approval" },
+    "seo-writer":        { "status": "working", "task": "Drafting: 'Best drone sensors 2026'" },
+    "captioner":         { "status": "idle" },
+    "ops-manager":       { "status": "working", "task": "Scheduling next week's posts" },
+    "research":          { "status": "working", "task": "Fetching papers on event cameras" },
+    "script":            { "status": "idle" },
+    "direct":            { "status": "waiting", "task": "Needs b-roll style decision" },
+    "cfo":               { "status": "working", "task": "Reviewing monthly burn rate" },
+    "tax-helper":        { "status": "idle" },
+    "reporting-analyst": { "status": "working", "task": "Building monthly P&L" },
+    "budget-coach":      { "status": "waiting", "task": "Needs spend approval from CFO" },
+    "bookkeeper":        { "status": "working", "task": "Closing the May ledger" }
+  }
+}

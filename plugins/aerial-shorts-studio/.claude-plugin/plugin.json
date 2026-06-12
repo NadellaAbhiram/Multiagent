@@ -1,0 +1,9 @@
+{
+  "name": "aerial-shorts-studio",
+  "version": "0.1.0",
+  "description": "YouTube channel assistant for aerial robotics tech videos: paper research with grab points, Shorts scriptwriting, and director/editing scripts with AI b-roll prompts for DaVinci Resolve (free).",
+  "author": {
+    "name": "Nadella"
+  },
+  "keywords": ["youtube", "shorts", "aerial-robotics", "drones", "research", "video-production"]
+}

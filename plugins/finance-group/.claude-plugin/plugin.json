@@ -1,0 +1,9 @@
+{
+  "name": "finance-group",
+  "version": "0.2.0",
+  "description": "A multi-agent finance department that organizes personal, YouTube, and freelance/micro-agency money in one place: bookkeeping per income stream, budgeting, India tax awareness, and monthly cross-stream reporting. Information and organization only — never executes trades, moves money, or gives definitive tax/investment advice.",
+  "author": {
+    "name": "nadella"
+  },
+  "keywords": ["finance", "bookkeeping", "budgeting", "tax", "reporting", "multi-agent"]
+}

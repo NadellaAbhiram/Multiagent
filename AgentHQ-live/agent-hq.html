@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent HQ — Pixel Office (3 offices)</title>
+<!--
+  ═══════════════════════════════════════════════════════════════════
+  AGENT HQ — a pixel-art live dashboard for your AI agent systems.
+
+  ▸ DATA-DRIVEN: every agent system in the SYSTEMS array below gets its
+    own office room, auto-laid-out in the shared campus. To add a new
+    system later, just append an object to SYSTEMS — a new office
+    appears, desks included. No other change needed.
+
+  ▸ LIVE DATA HOOK: the page polls ./agent-status.json every 3 seconds.
+    If found, it switches from MOCK to LIVE mode. You can also drag &
+    drop a status JSON file anywhere onto the page, or call
+    window.setAgentStatus(obj) from the console / a wrapper script.
+
+    Schema (agent ids are globally unique):
+    {
+      "agents": {
+        "ceo":        { "status": "working", "task": "Reviewing pipeline" },
+        "seo-writer": { "status": "idle" },
+        "research":   { "status": "waiting", "task": "Needs approval" }
+      }
+    }
+    status ∈ "working" | "idle" | "waiting"
+  ═══════════════════════════════════════════════════════════════════
+-->
+<style>
+  :root{
+    --bg:#0e1015; --panel:#151823; --panel2:#1b1f2e; --line:#262b3d;
+    --text:#e7eaf3; --dim:#8b93ab; --green:#4ade80; --amber:#fbbf24; --gray:#7c8499;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:"Segoe UI",system-ui,sans-serif;
+    height:100vh; overflow:hidden; display:flex; flex-direction:column;
+  }
+  header{
+    display:flex; align-items:center; gap:14px;
+    padding:10px 16px; border-bottom:1px solid var(--line); background:var(--panel);
+    flex:0 0 auto;
+  }
+  header h1{font-size:15px; letter-spacing:2px; font-weight:700; font-family:"Courier New",monospace;}
+  .badge{
+    font-size:10px; font-weight:700; letter-spacing:1px; padding:3px 8px; border-radius:4px;
+    font-family:monospace;
+  }
+  .badge.mock{background:#3a3324; color:var(--amber); border:1px solid #5a4d2c;}
+  .badge.live{background:#19362a; color:var(--green); border:1px solid #2c5a44; animation:pulse 2s infinite;}
+  @keyframes pulse{50%{opacity:.55}}
+  .counts{display:flex; gap:12px; font-size:12px; color:var(--dim); font-family:monospace;}
+  .counts b{color:var(--text);}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:1px;}
+  .spacer{flex:1;}
+  button.viewbtn{
+    background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    padding:5px 12px; border-radius:6px; font-size:12px; cursor:pointer; font-family:monospace;
+  }
+  button.viewbtn:hover{border-color:#3d4661;}
+  button.viewbtn.active{background:#26304d; border-color:#3d5a9e;}
+  #hint{font-size:11px;color:var(--dim);}
+
+  #main{flex:1; display:flex; min-height:0;}
+  #stage{
+    flex:1; display:flex; align-items:center; justify-content:center;
+    padding:14px; min-width:0; position:relative;
+  }
+  canvas{
+    image-rendering:pixelated; image-rendering:crisp-edges;
+    max-width:100%; max-height:100%;
+    border:1px solid var(--line); border-radius:6px;
+    background:#000; cursor:pointer;
+    touch-action:none;
+  }
+
+  /* phone / narrow viewport */
+  @media (max-width: 820px){
+    body{overflow:auto; height:auto; min-height:100vh; min-height:100dvh;}
+    header{flex-wrap:wrap; gap:8px; padding:8px 10px;}
+    header h1{font-size:13px;}
+    #hint{display:none;}
+    .counts{font-size:11px; gap:8px; width:100%; order:5;}
+    #main{flex-direction:column;}
+    #stage{padding:8px; min-height:40vh;}
+    #side{flex:1 1 auto; border-left:none; border-top:1px solid var(--line); max-height:50vh;}
+    #tip{max-width:80vw;}
+  }
+
+  /* side panel */
+  #side{
+    flex:0 0 300px; border-left:1px solid var(--line); background:var(--panel);
+    display:flex; flex-direction:column; min-height:0;
+  }
+  #side h2{
+    font-size:10px; letter-spacing:2px; color:var(--dim); font-family:monospace;
+    padding:10px 14px 6px;
+    text-transform:uppercase;
+  }
+  #cards{padding:0 10px; flex:0 0 auto;}
+  .card{
+    background:var(--panel2); border:1px solid var(--line); border-radius:8px;
+    padding:8px 10px; margin-bottom:8px; cursor:pointer; transition:border-color .15s;
+  }
+  .card:hover{border-color:#3d5a9e;}
+  .card .crow{display:flex; align-items:center; gap:8px;}
+  .card .cname{font-size:13px; font-weight:600;}
+  .card .cstats{margin-left:auto; font-size:11px; font-family:monospace; color:var(--dim);}
+  .cbar{height:4px; border-radius:2px; background:#272c3e; margin-top:7px; overflow:hidden; display:flex;}
+  .cbar i{display:block; height:100%;}
+  #feedwrap{flex:1; min-height:0; display:flex; flex-direction:column;}
+  #feed{
+    flex:1; overflow-y:auto; padding:2px 10px 12px; font-size:12px;
+  }
+  #feed::-webkit-scrollbar{width:8px;} #feed::-webkit-scrollbar-thumb{background:#2a3046;border-radius:4px;}
+  .ev{
+    display:flex; gap:8px; padding:6px 6px; border-radius:6px; line-height:1.35;
+    animation:fadein .3s;
+  }
+  .ev:hover{background:var(--panel2);}
+  @keyframes fadein{from{opacity:0;transform:translateY(-3px)}to{opacity:1}}
+  .ev .t{flex:0 0 auto; color:#586079; font-family:monospace; font-size:10px; padding-top:2px;}
+  .ev .who{font-weight:600;}
+  .ev .what{color:var(--dim);}
+  .ev .sys{font-size:9px; padding:1px 5px; border-radius:3px; margin-left:4px; vertical-align:1px;}
+
+  /* tooltip */
+  #tip{
+    position:fixed; z-index:50; pointer-events:none; display:none;
+    background:#1d2233ee; border:1px solid #3a4262; border-radius:8px;
+    padding:9px 11px; font-size:12px; max-width:240px;
+    box-shadow:0 6px 24px #0009;
+  }
+  #tip .tname{font-weight:700; font-size:13px;}
+  #tip .trole{color:var(--dim); font-size:11px; margin-bottom:5px;}
+  #tip .tstatus{font-family:monospace; font-size:11px; margin-bottom:3px;}
+  #tip .ttask{color:#cdd4e8;}
+  footer{
+    flex:0 0 auto; padding:6px 16px; border-top:1px solid var(--line);
+    font-size:10px; color:#586079; font-family:monospace; background:var(--panel);
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏢 AGENT&nbsp;HQ</h1>
+  <span id="modeBadge" class="badge mock">MOCK&nbsp;DATA</span>
+  <div class="counts" id="counts"></div>
+  <div class="spacer"></div>
+  <span id="hint">click an office to zoom in</span>
+  <button class="viewbtn active" id="guardBtn">🔭 Guard view</button>
+</header>
+
+<div id="main">
+  <div id="stage"><canvas id="game"></canvas></div>
+  <div id="side">
+    <h2>Offices</h2>
+    <div id="cards"></div>
+    <div id="feedwrap">
+      <h2>Activity feed</h2>
+      <div id="feed"></div>
+    </div>
+  </div>
+</div>
+<footer>drop an <b>agent-status.json</b> anywhere to go LIVE · schema in page source · press G for guard view · on touch: tap agents for info, pinch to zoom, drag to pan</footer>
+<div id="tip"></div>
+
+<script>
+"use strict";
+/* ════════════════════════ 1. AGENT SYSTEM REGISTRY ════════════════════════
+   Add a new object here → a new office room appears automatically. */
+const SYSTEMS = [
+  {
+    id:"micro-agency", name:"Micro Agency", icon:"🏢", accent:"#f0a35e",
+    floorA:"#474138", floorB:"#403a32", wallSign:"whiteboard",
+    agents:[
+      {id:"ceo", name:"CEO", role:"Chief Executive", emoji:"👔", shirt:"#5061a8", hair:"#23232b",
+        tasks:["Reviewing agency pipeline","Approving content strategy","1:1 with ops-manager","Signing off carousel batch","Reading weekly metrics"]},
+      {id:"biz-dev", name:"Biz-Dev", role:"Business Development", emoji:"🤝", shirt:"#2f9e8f", hair:"#4a3320",
+        tasks:["Drafting outreach to drone retailers","Qualifying an inbound lead","Updating CRM pipeline","Prepping partnership pitch"]},
+      {id:"translator", name:"Translator", role:"Localization", emoji:"🌐", shirt:"#c2703d", hair:"#1c1c22",
+        tasks:["Translating carousel → Telugu","Localizing captions (Hindi)","QA pass on Spanish post","Glossary cleanup"]},
+      {id:"carousel-designer", name:"Carousel Designer", role:"Visual Design", emoji:"🎨", shirt:"#b04db8", hair:"#5e2c12",
+        tasks:["Designing 8-slide carousel: FPV basics","Picking palette for sensor post","Exporting slides @2x","Reworking slide 3 layout"]},
+      {id:"seo-writer", name:"SEO Writer", role:"Content / SEO", emoji:"✍️", shirt:"#4d7ab8", hair:"#2e2018",
+        tasks:["Writing: 'Best drone sensors 2026'","Keyword research: UAV SLAM","Optimizing meta descriptions","Internal-link pass on blog"]},
+      {id:"captioner", name:"Captioner", role:"Social Copy", emoji:"💬", shirt:"#c94f6d", hair:"#101014",
+        tasks:["Writing hooks for IG reel","Hashtag set for carousel","Caption A/B variants","Punching up CTA lines"]},
+      {id:"ops-manager", name:"Ops Manager", role:"Operations", emoji:"📋", shirt:"#7a8f3c", hair:"#3a2a1a",
+        tasks:["Scheduling next week's posts","Updating content calendar","Chasing approvals","Tidying the asset library"]},
+    ]
+  },
+  {
+    id:"aerial-shorts-studio", name:"Aerial Shorts Studio", icon:"🎬", accent:"#6cb8ff",
+    floorA:"#3a4050", floorB:"#343a49", wallSign:"onair", floorProp:"camera",
+    agents:[
+      {id:"research", name:"Research", role:"Paper Research", emoji:"🔬", shirt:"#3f8fc9", hair:"#23232b",
+        tasks:["Fetching papers: event cameras","Extracting grab points (3 papers)","Study brief: drone swarms","Scanning arXiv for UAV SLAM"]},
+      {id:"script", name:"Script", role:"Shorts Scriptwriter", emoji:"📝", shirt:"#c9a23f", hair:"#4a3320",
+        tasks:["Scripting: 'Drones that see sound'","Tightening the 3-second hook","Cutting script to 45s","Punching up the outro"]},
+      {id:"direct", name:"Direct", role:"Video Director", emoji:"🎥", shirt:"#8a4fc9", hair:"#101014",
+        tasks:["Writing AI b-roll prompts","Building DaVinci timeline plan","Choosing SFX beats","Shot list for scene 2"]},
+    ]
+  },
+  {
+    id:"finance-group", name:"Finance Group", icon:"🏦", accent:"#62d68a",
+    floorA:"#3a4a3e", floorB:"#344439", wallSign:"ticker", floorProp:"vault",
+    agents:[
+      {id:"cfo", name:"CFO", role:"Finance Lead", emoji:"💼", shirt:"#2e6b4f", hair:"#23232b",
+        tasks:["Reviewing monthly burn rate","Approving Q2 budget","Reading cash-flow forecast","Sign-off on vendor invoices"]},
+      {id:"tax-helper", name:"Tax Helper", role:"Tax & Compliance", emoji:"🧾", shirt:"#a8783c", hair:"#3a2a1a",
+        tasks:["Estimating quarterly taxes","Checking GST input credits","Sorting deductible expenses","Reading new tax circular"]},
+      {id:"reporting-analyst", name:"Reporting Analyst", role:"Financial Reporting", emoji:"📊", shirt:"#5e83c4", hair:"#1c1c22",
+        tasks:["Building monthly P&L","Variance analysis: April vs May","Refreshing revenue dashboard","Reconciling channel payouts"]},
+      {id:"budget-coach", name:"Budget Coach", role:"Budget Planning", emoji:"💰", shirt:"#b88f2e", hair:"#4a3320",
+        tasks:["Reworking content-budget split","Flagging overspend on tools","Planning gear-fund savings","Forecasting ad spend"]},
+      {id:"bookkeeper", name:"Bookkeeper", role:"Books & Records", emoji:"📚", shirt:"#7a5ac9", hair:"#101014",
+        tasks:["Categorizing last week's expenses","Matching receipts to entries","Closing the May ledger","Chasing a missing invoice"]},
+    ]
+  },
+];
+
+/* ════════════════════════ 2. LAYOUT ENGINE ════════════════════════ */
+const T = 16;                       // tile size px
+const MAX_ROW_W = 40;               // wrap rooms after this many tiles
+const BREAK_H = 5;                  // break-area strip height (tiles)
+
+function computeLayout(systems){
+  const rooms = [];
+  let cx = 2, cy = 2, rowMaxH = 0, maxRight = 0;
+  for(const sys of systems){
+    const n = sys.agents.length;
+    const cols = Math.min(3, n), rows = Math.ceil(n/cols);
+    const w = cols*4 + 2, h = rows*4 + 2;
+    if(cx + w > MAX_ROW_W){ cx = 2; cy += rowMaxH + 3; rowMaxH = 0; }
+    const room = {sys, x:cx, y:cy, w, h, desks:[]};
+    sys.agents.forEach((a,i)=>{
+      const c = i % cols, r = (i/cols)|0;
+      room.desks.push({agent:a, seat:[cx+2+c*4, cy+2+r*4], desk:[cx+2+c*4, cy+3+r*4]});
+    });
+    room.door = [cx + (w>>1) - 1, cy + h - 1];   // 2 tiles wide
+    room.plant = [cx+1, cy+h-2];
+    if(sys.floorProp) room.prop = [cx+w-2, cy+3];
+    rooms.push(room);
+    cx += w + 2; rowMaxH = Math.max(rowMaxH, h);
+    maxRight = Math.max(maxRight, room.x + w);
+  }
+  const W = Math.max(maxRight + 2, 30);
+  const H = cy + rowMaxH + 3 + BREAK_H + 1;
+  return {rooms, W, H};
+}
+
+const L = computeLayout(SYSTEMS);
+const W = L.W, H = L.H;
+
+/* blocked / owner grids */
+const blocked = new Uint8Array(W*H);
+const owner   = new Array(W*H).fill("campus");
+const bi = (x,y)=> y*W + x;
+function block(x,y){ if(x>=0&&y>=0&&x<W&&y<H) blocked[bi(x,y)]=1; }
+
+for(let x=0;x<W;x++){ block(x,0); block(x,1); block(x,H-1); }
+for(let y=0;y<H;y++){ block(0,y); block(W-1,y); }
+
+for(const room of L.rooms){
+  for(let x=room.x;x<room.x+room.w;x++){ block(x,room.y); block(x,room.y+room.h-1); }
+  for(let y=room.y;y<room.y+room.h;y++){ block(room.x,y); block(room.x+room.w-1,y); }
+  // door opening
+  blocked[bi(room.door[0],   room.door[1])] = 0;
+  blocked[bi(room.door[0]+1, room.door[1])] = 0;
+  // interior ownership
+  for(let y=room.y+1;y<room.y+room.h-1;y++)
+    for(let x=room.x+1;x<room.x+room.w-1;x++)
+      owner[bi(x,y)] = room.sys.id;
+  for(const d of room.desks) block(d.desk[0], d.desk[1]), block(d.desk[0]+1, d.desk[1]);
+  block(room.plant[0], room.plant[1]);
+  if(room.prop) block(room.prop[0], room.prop[1]);
+}
+
+/* break-area props along the bottom strip */
+const by = H - 3;
+const breakProps = [
+  {type:"coffee", x:3,  y:by, spot:[3, by+1],  bubble:"☕"},
+  {type:"cooler", x:6,  y:by, spot:[6, by+1],  bubble:"🥤"},
+  {type:"couch",  x:9,  y:by, w:3, spot:[10,by+1], bubble:"💤"},
+  {type:"arcade", x:14, y:by, spot:[14,by+1], bubble:"🕹️"},
+  {type:"plant",  x:W-3,y:by, spot:[W-4,by+1], bubble:"🪴"},
+];
+for(const p of breakProps){ const pw = p.w||1; for(let i=0;i<pw;i++) block(p.x+i, p.y); }
+
+/* ════════════════════════ 3. PATHFINDING (BFS) ════════════════════════ */
+function bfs(sx,sy,gx,gy){
+  if(blocked[bi(gx,gy)]) return null;
+  if(sx===gx && sy===gy) return [];
+  const prev = new Int32Array(W*H).fill(-1);
+  const q = [bi(sx,sy)]; prev[bi(sx,sy)] = bi(sx,sy);
+  const D = [[1,0],[-1,0],[0,1],[0,-1]];
+  while(q.length){
+    const cur = q.shift(), cx0 = cur%W, cy0 = (cur/W)|0;
+    for(const [dx,dy] of D){
+      const nx = cx0+dx, ny = cy0+dy;
+      if(nx<0||ny<0||nx>=W||ny>=H) continue;
+      const ni = bi(nx,ny);
+      if(blocked[ni] || prev[ni]!==-1) continue;
+      prev[ni] = cur;
+      if(nx===gx && ny===gy){
+        const path = []; let p = ni;
+        while(p !== bi(sx,sy)){ path.push([p%W,(p/W)|0]); p = prev[p]; }
+        return path.reverse();
+      }
+      q.push(ni);
+    }
+  }
+  return null;
+}
+function randomFreeTile(filter){
+  for(let tries=0; tries<200; tries++){
+    const x = 1+((Math.random()*(W-2))|0), y = 2+((Math.random()*(H-3))|0);
+    if(!blocked[bi(x,y)] && (!filter || filter(x,y))) return [x,y];
+  }
+  return null;
+}
+
+/* ════════════════════════ 4. AGENTS (runtime) ════════════════════════ */
+const STATUS_COLOR = {working:"#4ade80", idle:"#9aa3b8", waiting:"#fbbf24"};
+const agents = [];
+for(const room of L.rooms){
+  for(const d of room.desks){
+    const a = {
+      ...d.agent, sys:room.sys, room,
+      seat:d.seat, deskT:d.desk,
+      tile:[...d.seat], px:d.seat[0]*T+8, py:d.seat[1]*T+16,
+      path:null, walkPhase:0, blinkT:Math.random()*3,
+      status:"idle", task:null, statusSince:Date.now(),
+      sitting:false, pauseUntil:0, mockUntil:performance.now()/1000 + 2 + Math.random()*10,
+      bubble:null, bubbleUntil:0, nextBubble:0,
+    };
+    agents.push(a);
+  }
+}
+const agentById = Object.fromEntries(agents.map(a=>[a.id,a]));
+
+function goTo(a, tx, ty){
+  const p = bfs(a.tile[0], a.tile[1], tx, ty);
+  a.path = (p && p.length) ? p : null;
+  a.sitting = false;
+}
+function setStatus(a, status, task, silent){
+  if(a.status===status && a.task===task) return;
+  const old = a.status;
+  a.status = status; a.task = task||null; a.statusSince = Date.now();
+  if(status==="working" || status==="waiting"){ goTo(a, a.seat[0], a.seat[1]); }
+  else { a.pauseUntil = 0; }
+  if(!silent){
+    if(status==="working") logEvent(a, `picked up: <i>${esc(task||"a task")}</i>`);
+    else if(status==="waiting") logEvent(a, `is waiting ⏳ ${task?("— <i>"+esc(task)+"</i>"):""}`);
+    else if(old!=="idle") logEvent(a, "wrapped up and is taking a break");
+  }
+  renderCards();
+}
+
+/* mock scheduler */
+function mockTick(now){
+  for(const a of agents){
+    if(now < a.mockUntil) continue;
+    if(a.status!=="working"){
+      const task = a.tasks[(Math.random()*a.tasks.length)|0];
+      setStatus(a, "working", task);
+      a.mockUntil = now + 18 + Math.random()*35;
+    }else{
+      setStatus(a, "idle", null);
+      a.mockUntil = now + 8 + Math.random()*22;
+    }
+  }
+}
+
+/* idle wandering */
+function idleTick(a, now){
+  if(a.path || now*1000 < a.pauseUntil) return;
+  if(a.pauseUntil !== 0 || Math.random() < 0.5){
+    // choose a destination
+    let dest = null, bubble = null;
+    const r = Math.random();
+    if(r < 0.35){ // break area prop
+      const p = breakProps[(Math.random()*breakProps.length)|0];
+      if(!blocked[bi(p.spot[0],p.spot[1])]){ dest = p.spot; bubble = p.bubble; }
+    }
+    if(!dest && r < 0.8){ // own room
+      dest = randomFreeTile((x,y)=> owner[bi(x,y)]===a.sys.id);
+    }
+    if(!dest) dest = randomFreeTile((x,y)=> owner[bi(x,y)]==="campus" && y>2);
+    if(dest){
+      goTo(a, dest[0], dest[1]);
+      a.queuedBubble = bubble;
+      a.pauseUntil = -1; // will be set on arrival
+    }
+  }
+}
+
+/* ════════════════════════ 5. BACKGROUND RENDER ════════════════════════ */
+const bg = document.createElement("canvas");
+bg.width = W*T; bg.height = H*T;
+const bgx = bg.getContext("2d");
+
+function tileFloor(g,x,y,a,b){ g.fillStyle = ((x+y)&1)?a:b; g.fillRect(x*T,y*T,T,T); }
+function tileWall(g,x,y){
+  g.fillStyle="#20242f"; g.fillRect(x*T,y*T,T,T);
+  g.fillStyle="#303749"; g.fillRect(x*T,y*T,T,4);
+  g.fillStyle="#171a22"; g.fillRect(x*T,y*T+T-2,T,2);
+}
+function drawBG(){
+  // campus floor
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++) tileFloor(bgx,x,y,"#2c3140","#272c3a");
+  // room floors
+  for(const room of L.rooms)
+    for(let y=room.y+1;y<room.y+room.h-1;y++)
+      for(let x=room.x+1;x<room.x+room.w-1;x++)
+        tileFloor(bgx,x,y,room.sys.floorA,room.sys.floorB);
+  // walls
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++) if(blockedIsWall(x,y)) tileWall(bgx,x,y);
+  // doors: mat
+  for(const room of L.rooms){
+    const [dx,dy] = room.door;
+    bgx.fillStyle="#3a4053"; bgx.fillRect(dx*T,(dy)*T+4,2*T,T-8);
+    bgx.fillStyle="#454c63"; bgx.fillRect(dx*T+2,(dy)*T+6,2*T-4,T-12);
+  }
+  // desks, chairs, plants, props
+  for(const room of L.rooms){
+    for(const d of room.desks){
+      const [sx,sy]=d.seat,[dxx,dyy]=d.desk;
+      // chair
+      bgx.fillStyle="#3a3f4f"; bgx.fillRect(sx*T+4, sy*T+8, 8, 7);
+      bgx.fillStyle="#2e3342"; bgx.fillRect(sx*T+4, sy*T+5, 8, 3);
+      // desk (2 tiles)
+      bgx.fillStyle="#6e4527"; bgx.fillRect(dxx*T, dyy*T+3, 2*T, T-3);
+      bgx.fillStyle="#8b5e3c"; bgx.fillRect(dxx*T, dyy*T, 2*T, 5);
+      // monitor base (screen drawn dynamically)
+      bgx.fillStyle="#11131a"; bgx.fillRect(dxx*T+4, dyy*T-6, 10, 8);
+      bgx.fillStyle="#11131a"; bgx.fillRect(dxx*T+8, dyy*T+2, 2, 2);
+      // keyboard + mug
+      bgx.fillStyle="#23283a"; bgx.fillRect(dxx*T+18, dyy*T+2, 9, 3);
+      bgx.fillStyle="#b8534f"; bgx.fillRect(dxx*T+28, dyy*T+1, 3, 4);
+    }
+    drawPlant(bgx, room.plant[0], room.plant[1]);
+    if(room.prop){
+      if(room.sys.floorProp==="camera") drawCamera(bgx, room.prop[0], room.prop[1]);
+      else if(room.sys.floorProp==="vault") drawVault(bgx, room.prop[0], room.prop[1]);
+    }
+    // nameplate on top wall
+    bgx.font="bold 8px monospace"; bgx.textBaseline="middle";
+    bgx.fillStyle="#0c0e14"; const label = room.sys.icon+" "+room.sys.name.toUpperCase();
+    const tw = bgx.measureText(label).width;
+    bgx.fillRect(room.x*T+6, room.y*T+3, tw+10, 11);
+    bgx.fillStyle=room.sys.accent; bgx.fillText(label, room.x*T+11, room.y*T+9);
+    // wall sign
+    const signX = room.x*T + 6 + tw + 18, signY = room.y*T+2;
+    if(room.sys.wallSign==="whiteboard" && signX < (room.x+room.w)*T-44){
+      bgx.fillStyle="#e8e9ee"; bgx.fillRect(signX, signY, 38, 12);
+      bgx.fillStyle="#c94f6d"; bgx.fillRect(signX+3, signY+3, 14, 2);
+      bgx.fillStyle="#4d7ab8"; bgx.fillRect(signX+3, signY+7, 22, 2);
+      bgx.fillStyle="#2f9e8f"; bgx.fillRect(signX+20, signY+3, 10, 2);
+    }
+  }
+  // break area props
+  for(const p of breakProps){
+    if(p.type==="coffee") drawCoffee(bgx,p.x,p.y);
+    else if(p.type==="cooler") drawCooler(bgx,p.x,p.y);
+    else if(p.type==="couch") drawCouch(bgx,p.x,p.y);
+    else if(p.type==="arcade") drawArcade(bgx,p.x,p.y);
+    else if(p.type==="plant") drawPlant(bgx,p.x,p.y);
+  }
+  // break-area label
+  bgx.font="bold 8px monospace"; bgx.fillStyle="#586079";
+  bgx.fillText("— BREAK AREA —", 3*T, (by-1)*T+10);
+}
+function blockedIsWall(x,y){
+  if(!blocked[bi(x,y)]) return false;
+  // walls = campus border + room perimeters (not desks/props)
+  if(x===0||y<=1||x===W-1||y===H-1) return true;
+  for(const r of L.rooms){
+    const onPer = (x===r.x||x===r.x+r.w-1) && y>=r.y && y<r.y+r.h
+               || (y===r.y||y===r.y+r.h-1) && x>=r.x && x<r.x+r.w;
+    if(onPer) return true;
+  }
+  return false;
+}
+function drawPlant(g,x,y){
+  g.fillStyle="#8a4b2d"; g.fillRect(x*T+4,y*T+9,8,6);
+  g.fillStyle="#6e3a20"; g.fillRect(x*T+4,y*T+13,8,2);
+  g.fillStyle="#3f8f4f"; g.fillRect(x*T+5,y*T+2,6,8);
+  g.fillStyle="#56b868"; g.fillRect(x*T+3,y*T+4,4,4); g.fillRect(x*T+9,y*T+3,4,5);
+}
+function drawVault(g,x,y){
+  g.fillStyle="#4a4f5e"; g.fillRect(x*T+2,y*T+1,12,14);   // body
+  g.fillStyle="#3a3f4d"; g.fillRect(x*T+3,y*T+2,10,12);   // door
+  g.fillStyle="#262b38"; g.fillRect(x*T+4,y*T+13,8,2);    // base shadow
+  g.fillStyle="#9aa3b8"; g.fillRect(x*T+6,y*T+5,4,4);     // dial
+  g.fillStyle="#262b38"; g.fillRect(x*T+7,y*T+6,2,2);     // dial center
+  g.fillStyle="#62d68a"; g.fillRect(x*T+11,y*T+4,1,6);    // handle bar
+  g.fillStyle="#c9a23f"; g.fillRect(x*T+5,y*T+11,6,1);    // gold trim
+}
+function drawCamera(g,x,y){
+  g.fillStyle="#15171f"; g.fillRect(x*T+7,y*T+6,2,9); g.fillRect(x*T+3,y*T+12,3,2); g.fillRect(x*T+10,y*T+12,3,2);
+  g.fillStyle="#23283a"; g.fillRect(x*T+3,y*T+1,10,6);
+  g.fillStyle="#56c8ff"; g.fillRect(x*T+10,y*T+3,2,2);
+  g.fillStyle="#c94f4f"; g.fillRect(x*T+4,y*T+2,2,2);
+}
+function drawCoffee(g,x,y){
+  g.fillStyle="#3a3f50"; g.fillRect(x*T+2,y*T+1,12,14);
+  g.fillStyle="#23283a"; g.fillRect(x*T+4,y*T+3,8,5);
+  g.fillStyle="#c94f4f"; g.fillRect(x*T+11,y*T+2,2,2);
+  g.fillStyle="#e8e9ee"; g.fillRect(x*T+6,y*T+9,4,3);
+}
+function drawCooler(g,x,y){
+  g.fillStyle="#d8dde8"; g.fillRect(x*T+4,y*T+6,8,9);
+  g.fillStyle="#6cb8ff"; g.fillRect(x*T+5,y*T+1,6,6);
+  g.fillStyle="#9fd2ff"; g.fillRect(x*T+6,y*T+2,2,3);
+}
+function drawCouch(g,x,y){
+  g.fillStyle="#7a4a8f"; g.fillRect(x*T+1,y*T+4,3*T-2,9);
+  g.fillStyle="#915aa8"; g.fillRect(x*T+1,y*T+2,3*T-2,4);
+  g.fillStyle="#5e3470"; g.fillRect(x*T+1,y*T+11,3*T-2,3);
+}
+function drawArcade(g,x,y){
+  g.fillStyle="#23283a"; g.fillRect(x*T+3,y*T,10,15);
+  g.fillStyle="#56c8ff"; g.fillRect(x*T+5,y*T+2,6,5);
+  g.fillStyle="#c94f6d"; g.fillRect(x*T+5,y*T+9,2,2);
+  g.fillStyle="#fbbf24"; g.fillRect(x*T+9,y*T+9,2,2);
+}
+
+/* ════════════════════════ 6. CANVAS / CAMERA ════════════════════════ */
+const canvas = document.getElementById("game");
+canvas.width = W*T; canvas.height = H*T;
+const ctx = canvas.getContext("2d");
+ctx.imageSmoothingEnabled = false;
+
+const cam = {x:0, y:0, zoom:1, tx:0, ty:0, tzoom:1, focusRoom:null};
+function focusRoom(room){
+  cam.focusRoom = room;
+  cam.tzoom = 2;
+  const vw = canvas.width/2, vh = canvas.height/2; // visible world at zoom 2
+  cam.tx = clamp((room.x+room.w/2)*T - vw/2, 0, canvas.width - vw);
+  cam.ty = clamp((room.y+room.h/2)*T - vh/2, 0, canvas.height - vh);
+  setViewButtons();
+}
+function guardView(){
+  cam.focusRoom = null; cam.tzoom = 1; cam.tx = 0; cam.ty = 0;
+  setViewButtons();
+}
+function clamp(v,a,b){ return v<a?a : v>b?b : v; }
+function setViewButtons(){
+  document.getElementById("guardBtn").classList.toggle("active", !cam.focusRoom);
+  document.getElementById("hint").textContent = cam.focusRoom
+    ? "press G or click outside the office to zoom out" : "click an office to zoom in";
+}
+document.getElementById("guardBtn").onclick = guardView;
+addEventListener("keydown", e=>{ if(e.key==="g"||e.key==="G"||e.key==="Escape") guardView(); });
+
+/* ════════════════════════ 7. CHARACTER RENDER ════════════════════════ */
+function drawAgent(a, now){
+  const ox = a.px-6, oy = a.py-18;
+  const walking = !!a.path;
+  const sitting = a.sitting;
+  const leg = walking ? ((a.walkPhase|0)%2) : 0;
+  // shadow
+  ctx.fillStyle="rgba(0,0,0,.3)"; ctx.fillRect(ox+2, a.py-2, 8, 2);
+  // legs
+  if(!sitting){
+    ctx.fillStyle="#23232e";
+    ctx.fillRect(ox+3, oy+13+(leg?1:0), 2, 5-(leg?1:0));
+    ctx.fillRect(ox+7, oy+13+(leg?0:1), 2, 5-(leg?0:1));
+  }
+  // body
+  const bodyY = sitting ? oy+9 : oy+7;
+  ctx.fillStyle = a.shirt; ctx.fillRect(ox+2, bodyY, 8, 6);
+  // arms
+  ctx.fillStyle = a.shirt;
+  if(sitting){
+    const typ = (a.status==="working") ? Math.sin(now*9 + a.px)*1.2 : 0;
+    ctx.fillRect(ox+1, bodyY+2+typ, 3, 2);
+    ctx.fillRect(ox+8, bodyY+2-typ, 3, 2);
+  }else{
+    const sw = walking ? Math.sin(a.walkPhase*3)*1.5 : 0;
+    ctx.fillRect(ox+1, bodyY+1+sw, 2, 4);
+    ctx.fillRect(ox+9, bodyY+1-sw, 2, 4);
+  }
+  // head
+  const headY = sitting ? oy+2 : oy;
+  ctx.fillStyle="#e8b88a"; ctx.fillRect(ox+3, headY+3, 6, 4);
+  ctx.fillStyle=a.hair;    ctx.fillRect(ox+3, headY, 6, 3); ctx.fillRect(ox+2, headY+1, 1, 3); ctx.fillRect(ox+9, headY+1, 1, 3);
+  // eyes (blink)
+  a.blinkT -= 1/60;
+  if(a.blinkT < -0.12) a.blinkT = 2.5 + Math.random()*2;
+  if(a.blinkT > 0){ ctx.fillStyle="#1a1a22"; ctx.fillRect(ox+4, headY+4, 1, 1); ctx.fillRect(ox+7, headY+4, 1, 1); }
+  // status dot
+  const sc = STATUS_COLOR[a.status] || "#888";
+  ctx.fillStyle = sc;
+  if(a.status==="working") ctx.globalAlpha = 0.6 + 0.4*Math.sin(now*4);
+  ctx.fillRect(ox+5, headY-4, 3, 3);
+  ctx.globalAlpha = 1;
+  // highlight ring
+  if(a===hoverAgent || a.id===chipHover){
+    ctx.strokeStyle="#ffffffcc"; ctx.lineWidth=1;
+    ctx.strokeRect(ox+0.5, headY-6.5, 12, 25);
+    ctx.font="bold 7px monospace"; ctx.fillStyle="#fff"; ctx.textAlign="center";
+    ctx.fillText(a.name, ox+6, headY-10); ctx.textAlign="left";
+  }
+  // bubble
+  if(a.bubble && performance.now() < a.bubbleUntil){
+    const bx = ox-3, byy = headY-19;
+    ctx.fillStyle="#f4f6fbee";
+    ctx.fillRect(bx, byy, 18, 13);
+    ctx.fillRect(ox+4, byy+13, 3, 2);
+    ctx.font="9px serif"; ctx.fillText(a.bubble, bx+4, byy+10);
+  }
+}
+
+/* ════════════════════════ 8. UPDATE LOOP ════════════════════════ */
+const SPEED = 46; // px/s
+let hoverAgent = null, chipHover = null, liveMode = false, lastT = performance.now();
+
+function update(dt, now){
+  if(!liveMode) mockTick(now);
+  for(const a of agents){
+    if(a.path && a.path.length){
+      const [nx,ny] = a.path[0];
+      const tx = nx*T+8, ty = ny*T+16;
+      const dx = tx-a.px, dy = ty-a.py;
+      const dist = Math.hypot(dx,dy);
+      const step = SPEED*dt;
+      if(dist <= step){
+        a.px = tx; a.py = ty; a.tile = [nx,ny]; a.path.shift();
+        if(!a.path.length){
+          a.path = null;
+          onArrive(a);
+        }
+      }else{
+        a.px += dx/dist*step; a.py += dy/dist*step;
+        a.walkPhase += dt*6;
+      }
+    }else if(a.status==="idle"){
+      idleTick(a, now);
+    }
+    // ambient bubbles while working at desk
+    if(a.sitting && a.status==="working" && performance.now() > a.nextBubble){
+      a.bubble = ["✍️","💡","⌨️","📊","🤖"][(Math.random()*5)|0];
+      a.bubbleUntil = performance.now() + 2400;
+      a.nextBubble = performance.now() + 7000 + Math.random()*9000;
+    }
+    if(a.sitting && a.status==="waiting" && performance.now() > a.nextBubble){
+      a.bubble = "⏳"; a.bubbleUntil = performance.now()+2600; a.nextBubble = performance.now()+5000;
+    }
+  }
+  // camera ease
+  const k = Math.min(1, dt*6);
+  cam.x += (cam.tx-cam.x)*k; cam.y += (cam.ty-cam.y)*k; cam.zoom += (cam.tzoom-cam.zoom)*k;
+}
+function onArrive(a){
+  if((a.status==="working"||a.status==="waiting") && a.tile[0]===a.seat[0] && a.tile[1]===a.seat[1]){
+    a.sitting = true;
+  }else if(a.status==="idle"){
+    a.pauseUntil = performance.now() + 2500 + Math.random()*6000;
+    if(a.queuedBubble){
+      a.bubble = a.queuedBubble; a.bubbleUntil = performance.now() + 3000;
+      if(a.queuedBubble==="☕") logEvent(a, "is getting coffee ☕");
+      a.queuedBubble = null;
+    }
+  }
+}
+
+/* ════════════════════════ 9. RENDER LOOP ════════════════════════ */
+function render(now){
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle="#000"; ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.setTransform(cam.zoom,0,0,cam.zoom,-cam.x*cam.zoom,-cam.y*cam.zoom);
+  ctx.drawImage(bg,0,0);
+
+  // dynamic monitor screens
+  for(const a of agents){
+    const [dx,dy] = a.deskT;
+    const on = a.status==="working" && a.sitting;
+    ctx.fillStyle = on ? (Math.sin(now*7+dx)>0.7 ? "#7fd8ff" : "#56c8ff") : "#262b3a";
+    ctx.fillRect(dx*T+5, dy*T-5, 8, 5);
+  }
+  // ON AIR signs (blink when any agent in that room is working)
+  for(const room of L.rooms){
+    if(room.sys.wallSign!=="onair") continue;
+    const anyOn = agents.some(a=>a.sys===room.sys && a.status==="working");
+    const sx = (room.x+room.w)*T - 46, sy = room.y*T+2;
+    ctx.fillStyle="#0c0e14"; ctx.fillRect(sx,sy,40,12);
+    ctx.font="bold 7px monospace";
+    ctx.fillStyle = anyOn ? (Math.sin(now*3)>0?"#ff5a5a":"#7a2020") : "#3a3f50";
+    ctx.fillText("● ON AIR", sx+4, sy+9);
+  }
+  // animated stock tickers (finance offices)
+  for(const room of L.rooms){
+    if(room.sys.wallSign!=="ticker") continue;
+    const sx = (room.x+room.w)*T - 64, sy = room.y*T+2;
+    ctx.fillStyle="#0c0e14"; ctx.fillRect(sx,sy,58,12);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(sx+2,sy,54,12); ctx.clip();
+    ctx.font="bold 7px monospace";
+    const tape = "▲BURN -3%  ▲MRR +8%  ●LEDGER OK  ▼ADSPEND -1%  ";
+    const off = (now*14) % (tape.length*5);
+    ctx.fillStyle="#62d68a";
+    ctx.fillText(tape+tape, sx+4-off, sy+9);
+    ctx.restore();
+  }
+  // agents sorted by depth
+  for(const a of [...agents].sort((p,q)=>p.py-q.py)) drawAgent(a, now);
+
+  // guard-view per-room summary chips
+  if(cam.zoom < 1.3){
+    ctx.font="bold 8px monospace";
+    for(const room of L.rooms){
+      const w0 = agents.filter(a=>a.sys===room.sys && a.status==="working").length;
+      const wt = agents.filter(a=>a.sys===room.sys && a.status==="waiting").length;
+      const id = agents.filter(a=>a.sys===room.sys && a.status==="idle").length;
+      const cxp = room.x*T+4, cyp = (room.y+room.h)*T+2;
+      ctx.fillStyle="rgba(10,12,18,.85)"; ctx.fillRect(cxp,cyp,86,12);
+      ctx.fillStyle="#4ade80"; ctx.fillText("●"+w0, cxp+4, cyp+9);
+      ctx.fillStyle="#fbbf24"; ctx.fillText("●"+wt, cxp+30, cyp+9);
+      ctx.fillStyle="#9aa3b8"; ctx.fillText("●"+id, cxp+56, cyp+9);
+    }
+  }
+  ctx.setTransform(1,0,0,1,0,0);
+}
+
+function frame(){
+  const tNow = performance.now();
+  const dt = Math.min(0.05, (tNow-lastT)/1000); lastT = tNow;
+  update(dt, tNow/1000);
+  render(tNow/1000);
+  requestAnimationFrame(frame);
+}
+
+/* ════════════════════════ 10. INPUT / TOOLTIP ════════════════════════ */
+const tip = document.getElementById("tip");
+function canvasToWorld(e){
+  const r = canvas.getBoundingClientRect();
+  const cx = (e.clientX-r.left) * (canvas.width/r.width);
+  const cy = (e.clientY-r.top) * (canvas.height/r.height);
+  return [cam.x + cx/cam.zoom, cam.y + cy/cam.zoom];
+}
+function hitAgent(wx,wy){
+  for(const a of agents){
+    if(Math.abs(wx-a.px)<9 && wy>a.py-26 && wy<a.py+4) return a;
+  }
+  return null;
+}
+function showTip(a, clientX, clientY){
+  const dur = fmtDur(Date.now()-a.statusSince);
+  tip.innerHTML =
+    `<div class="tname">${a.emoji} ${esc(a.name)}</div>`+
+    `<div class="trole">${esc(a.role)} · ${esc(a.sys.name)}</div>`+
+    `<div class="tstatus"><span class="dot" style="background:${STATUS_COLOR[a.status]}"></span>${a.status.toUpperCase()} · ${dur}</div>`+
+    `<div class="ttask">${a.task ? esc(a.task) : (a.status==="idle"?"wandering around the office…":"")}</div>`;
+  tip.style.display="block";
+  tip.style.left = Math.max(6, Math.min(innerWidth-260, clientX+14))+"px";
+  tip.style.top  = Math.max(6, Math.min(innerHeight-120, clientY+12))+"px";
+}
+function hideTip(){ tip.style.display="none"; }
+function clampCamX(v){ const vis = canvas.width/cam.tzoom; return clamp(v, 0, canvas.width-vis); }
+function clampCamY(v){ const vis = canvas.height/cam.tzoom; return clamp(v, 0, canvas.height-vis); }
+function syncGuardBtn(){
+  document.getElementById("guardBtn").classList.toggle("active", cam.tzoom < 1.05);
+}
+
+let tipPinned = false;
+const pointers = new Map();
+let panStart = null, pinchStart = null, gestureMoved = false;
+
+// desktop hover (mouse only, no buttons pressed)
+canvas.addEventListener("pointermove", e=>{
+  if(e.pointerType==="mouse" && !pointers.size && !e.buttons){
+    if(tipPinned) return;
+    const [wx,wy] = canvasToWorld(e);
+    hoverAgent = hitAgent(wx,wy);
+    if(hoverAgent){ showTip(hoverAgent, e.clientX, e.clientY); canvas.style.cursor="default"; }
+    else { hideTip(); canvas.style.cursor="pointer"; }
+  }
+});
+canvas.addEventListener("mouseleave", ()=>{ if(!tipPinned){ hideTip(); } hoverAgent=null; });
+
+canvas.addEventListener("pointerdown", e=>{
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  gestureMoved = false;
+  if(pointers.size===1){
+    panStart = {cx:e.clientX, cy:e.clientY, camx:cam.tx, camy:cam.ty};
+    pinchStart = null;
+  }else if(pointers.size===2){
+    const [p1,p2] = [...pointers.values()];
+    pinchStart = {dist:Math.max(20, Math.hypot(p1.x-p2.x, p1.y-p2.y)), zoom:cam.tzoom};
+    panStart = null;
+  }
+  e.preventDefault();
+});
+canvas.addEventListener("pointermove", e=>{
+  if(!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  const r = canvas.getBoundingClientRect();
+  const scale = canvas.width/r.width; // CSS px -> canvas px
+  if(pinchStart && pointers.size===2){
+    gestureMoved = true;
+    const [p1,p2] = [...pointers.values()];
+    const midX = ((p1.x+p2.x)/2 - r.left)*scale, midY = ((p1.y+p2.y)/2 - r.top)*scale;
+    const dist = Math.max(20, Math.hypot(p1.x-p2.x, p1.y-p2.y));
+    const oldZ = cam.tzoom;
+    const wx = cam.tx + midX/oldZ, wy = cam.ty + midY/oldZ; // world pt under midpoint
+    cam.tzoom = clamp(pinchStart.zoom * dist/pinchStart.dist, 1, 3);
+    cam.tx = clampCamX(wx - midX/cam.tzoom);
+    cam.ty = clampCamY(wy - midY/cam.tzoom);
+    cam.zoom = cam.tzoom; cam.x = cam.tx; cam.y = cam.ty; // no easing during pinch
+    cam.focusRoom = null;
+    syncGuardBtn();
+  }else if(panStart && pointers.size===1){
+    const dx = e.clientX-panStart.cx, dy = e.clientY-panStart.cy;
+    if(Math.hypot(dx,dy) > 7) gestureMoved = true;
+    if(gestureMoved && cam.tzoom > 1.05){
+      cam.tx = clampCamX(panStart.camx - dx*scale/cam.tzoom);
+      cam.ty = clampCamY(panStart.camy - dy*scale/cam.tzoom);
+      cam.x = cam.tx; cam.y = cam.ty;
+    }
+  }
+});
+function endPointer(e){
+  const wasTap = pointers.size===1 && !gestureMoved;
+  pointers.delete(e.pointerId);
+  if(pointers.size<2) pinchStart = null;
+  if(pointers.size<1) panStart = null;
+  if(wasTap && e.type==="pointerup") tapAt(e);
+}
+canvas.addEventListener("pointerup", endPointer);
+canvas.addEventListener("pointercancel", endPointer);
+
+function tapAt(e){
+  const [wx,wy] = canvasToWorld(e);
+  const a = hitAgent(wx,wy);
+  if(a){ showTip(a, e.clientX, e.clientY); tipPinned = true; return; }
+  hideTip(); tipPinned = false;
+  const tx = wx/T, ty = wy/T;
+  const room = L.rooms.find(r=> tx>=r.x && tx<r.x+r.w && ty>=r.y && ty<r.y+r.h);
+  if(room) focusRoom(room); else guardView();
+}
+
+/* ════════════════════════ 11. SIDE PANEL ════════════════════════ */
+const feedEl = document.getElementById("feed");
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function fmtDur(ms){
+  const s = (ms/1000)|0;
+  if(s<60) return s+"s";
+  if(s<3600) return ((s/60)|0)+"m "+(s%60)+"s";
+  return ((s/3600)|0)+"h "+(((s%3600)/60)|0)+"m";
+}
+function logEvent(a, html){
+  const t = new Date();
+  const hh = String(t.getHours()).padStart(2,"0"), mm = String(t.getMinutes()).padStart(2,"0"), ss = String(t.getSeconds()).padStart(2,"0");
+  const div = document.createElement("div");
+  div.className = "ev";
+  div.innerHTML =
+    `<span class="t">${hh}:${mm}:${ss}</span>`+
+    `<span><span class="dot" style="background:${STATUS_COLOR[a.status]||"#888"}"></span>`+
+    `<span class="who">${a.emoji} ${esc(a.name)}</span>`+
+    `<span class="sys" style="background:${a.sys.accent}22;color:${a.sys.accent}">${esc(a.sys.id)}</span>`+
+    ` <span class="what">${html}</span></span>`;
+  feedEl.prepend(div);
+  while(feedEl.children.length > 80) feedEl.lastChild.remove();
+}
+function renderCards(){
+  const el = document.getElementById("cards");
+  el.innerHTML = "";
+  for(const room of L.rooms){
+    const list = agents.filter(a=>a.sys===room.sys);
+    const w0 = list.filter(a=>a.status==="working").length;
+    const wt = list.filter(a=>a.status==="waiting").length;
+    const id = list.filter(a=>a.status==="idle").length;
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML =
+      `<div class="crow"><span style="font-size:16px">${room.sys.icon}</span>`+
+      `<span class="cname" style="color:${room.sys.accent}">${esc(room.sys.name)}</span>`+
+      `<span class="cstats">🟢${w0} 🟡${wt} ⚪${id}</span></div>`+
+      `<div class="cbar">`+
+      `<i style="width:${100*w0/list.length}%;background:#4ade80"></i>`+
+      `<i style="width:${100*wt/list.length}%;background:#fbbf24"></i></div>`;
+    card.onclick = ()=>focusRoom(room);
+    card.onmouseenter = ()=>{ chipHover = null; };
+    el.appendChild(card);
+  }
+  // header counts
+  const w0 = agents.filter(a=>a.status==="working").length;
+  const wt = agents.filter(a=>a.status==="waiting").length;
+  const id = agents.filter(a=>a.status==="idle").length;
+  document.getElementById("counts").innerHTML =
+    `<span><span class="dot" style="background:#4ade80"></span><b>${w0}</b> working</span>`+
+    `<span><span class="dot" style="background:#fbbf24"></span><b>${wt}</b> waiting</span>`+
+    `<span><span class="dot" style="background:#9aa3b8"></span><b>${id}</b> idle</span>`;
+}
+
+/* ════════════════════════ 12. LIVE STATUS HOOK ════════════════════════ */
+function applyStatus(json){
+  if(!json || typeof json!=="object" || !json.agents) return false;
+  let any = false;
+  for(const [id,st] of Object.entries(json.agents)){
+    const a = agentById[id];
+    if(!a || !st) continue;
+    any = true;
+    const status = ["working","idle","waiting"].includes(st.status) ? st.status : "idle";
+    setStatus(a, status, st.task||null);
+  }
+  if(any && !liveMode){
+    liveMode = true;
+    const b = document.getElementById("modeBadge");
+    b.className = "badge live"; b.textContent = "LIVE";
+  }
+  return any;
+}
+window.setAgentStatus = applyStatus;
+
+async function pollStatus(){
+  try{
+    const r = await fetch("agent-status.json", {cache:"no-store"});
+    if(r.ok) applyStatus(await r.json());
+  }catch(_){ /* mock mode keeps running */ }
+}
+setInterval(pollStatus, 3000);
+
+addEventListener("dragover", e=>e.preventDefault());
+addEventListener("drop", async e=>{
+  e.preventDefault();
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  if(!f) return;
+  try{ applyStatus(JSON.parse(await f.text())); }
+  catch(_){ alert("Couldn't parse that file as status JSON."); }
+});
+
+/* ════════════════════════ 13. BOOT ════════════════════════ */
+drawBG();
+renderCards();
+// scatter agents at random start tiles for a lively boot
+for(const a of agents){
+  const t0 = randomFreeTile((x,y)=> owner[bi(x,y)]===a.sys.id) || a.seat;
+  a.tile = [...t0]; a.px = t0[0]*T+8; a.py = t0[1]*T+16;
+}
+logSystemBoot();
+function logSystemBoot(){
+  const fake = {emoji:"🛰️", name:"system", sys:{accent:"#8b93ab", id:"hq", name:"HQ"}, status:"idle"};
+  logEvent(fake, `Agent HQ online — ${agents.length} agents across ${L.rooms.length} offices. Mock simulation running; drop an <b>agent-status.json</b> to go live.`);
+}
+requestAnimationFrame(frame);
+setInterval(renderCards, 1000);
+</script>
+</body>
+</html>

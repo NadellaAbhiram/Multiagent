@@ -1,0 +1,9 @@
+{
+  "name": "micro-agency",
+  "version": "0.2.0",
+  "description": "A multi-agent freelance services company: find gigs, write proposals, deliver translation, Instagram carousels, YouTube captions and SEO work, then quote and invoice clients.",
+  "author": {
+    "name": "nadella"
+  },
+  "keywords": ["freelance", "agency", "multi-agent", "translation", "carousels", "captions", "seo", "invoicing"]
+}

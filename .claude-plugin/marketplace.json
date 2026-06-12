@@ -1,0 +1,13 @@
+﻿{
+  "name": "multiagent",
+  "owner": { "name": "Nadella Abhiram" },
+  "metadata": {
+    "description": "Personal plugin marketplace: micro-agency, finance-group, aerial-shorts-studio + AgentHQ live dashboard",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    { "name": "micro-agency", "source": "./plugins/micro-agency", "description": "One-person AI content agency: gig prospecting, proposals, delivery, invoicing" },
+    { "name": "finance-group", "source": "./plugins/finance-group", "description": "Personal finance agent team: bookkeeper, budget coach, tax helper, CFO reports" },
+    { "name": "aerial-shorts-studio", "source": "./plugins/aerial-shorts-studio", "description": "YouTube Shorts pipeline for aerial robotics: paper research, scriptwriting, directing" }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "port": 8787,
+  "bindAll": false,
+  "refreshSeconds": 5,
+  "activeMinutes": 10,
+  "staleMinutes": 30,
+  "memoryRepo": "%USERPROFILE%\\agent-company-memory",
+  "scanSessions": true,
+  "sessionsRoot": "%APPDATA%\\Claude\\local-agent-mode-sessions",
+  "agents": [
+    "ceo", "biz-dev", "translator", "carousel-designer", "seo-writer", "captioner", "ops-manager",
+    "research", "script", "direct",
+    "cfo", "tax-helper", "reporting-analyst", "budget-coach", "bookkeeper"
+  ],
+  "fileMap": [
+    { "path": "company/strategy.md",    "agent": "ceo" },
+    { "path": "company/pipeline.md",    "agent": "biz-dev" },
+    { "path": "company/calendar.md",    "agent": "ops-manager" },
+    { "path": "content/blog",           "agent": "seo-writer" },
+    { "path": "content/carousels",      "agent": "carousel-designer" },
+    { "path": "content/captions",       "agent": "captioner" },
+    { "path": "content/translations",   "agent": "translator" },
+    { "path": "finance/ledger.md",      "agent": "bookkeeper" },
+    { "path": "finance/budget.md",      "agent": "budget-coach" },
+    { "path": "finance/reports",        "agent": "reporting-analyst" },
+    { "path": "finance/tax.md",         "agent": "tax-helper" },
+    { "path": "finance/overview.md",    "agent": "cfo" },
+    { "path": "youtube/research",       "agent": "research" },
+    { "path": "youtube/scripts",        "agent": "script" },
+    { "path": "youtube/direction",      "agent": "direct" }
+  ],
+  "sessionAgentTokens": {
+    "biz-dev": "biz-dev",
+    "seo-writer": "seo-writer",
+    "carousel-designer": "carousel-designer",
+    "captioner": "captioner",
+    "ops-manager": "ops-manager",
+    "translator": "translator",
+    "tax-helper": "tax-helper",
+    "reporting-analyst": "reporting-analyst",
+    "budget-coach": "budget-coach",
+    "bookkeeper": "bookkeeper",
+    "shorts-scriptwriter": "script",
+    "video-director": "direct",
+    "paper-research": "research"
+  }
+}
